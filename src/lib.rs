@@ -130,7 +130,10 @@ impl MarkItDown {
 
         for i in 0..archive.len() {
             let file = archive.by_index(i)?;
-            let file_name = file.name().to_string();
+            let file_name = file
+                .name()
+                .map(|n| n.into_owned())
+                .unwrap_or_else(|_| String::from_utf8_lossy(file.name_raw()).into_owned());
 
             // Bound decompressed size so a zip bomb can't exhaust memory.
             let mut file_contents = Vec::new();
