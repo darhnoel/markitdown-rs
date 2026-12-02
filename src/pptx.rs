@@ -64,11 +64,9 @@ impl DocumentConverter for PptxConverter {
                                     match reader.read_event_into(&mut text_buf).map_err(|e| MarkitdownError::ParseError(format!("Failed to read XML event: {}", e)))? {
                                         Event::Start(element) => match element.name().as_ref() {
                                             b"a:t" => loop {
-                                                println!("slide: {:?}", slide);
                                                 let mut tc_buf = Vec::new();
                                                 match reader.read_event_into(&mut tc_buf).map_err(|e| MarkitdownError::ParseError(format!("Failed to read XML event: {}", e)))? {
                                                     Event::Text(text) => {
-                                                        println!("text: {:?}", text);
                                                         markdown
                                                             .push_str(&text.unescape().map_err(|e| MarkitdownError::ParseError(format!("Failed to unescape text: {}", e)))?);
                                                     }
@@ -226,14 +224,12 @@ impl DocumentConverter for PptxConverter {
                                         Event::Start(element) => {
                                             if element.name().as_ref() == b"a:t" {
                                                 loop {
-                                                    println!("slide: {:?}", slide);
                                                     let mut tc_buf = Vec::new();
                                                     match reader
                                                         .read_event_into(&mut tc_buf)
                                                         .unwrap()
                                                     {
                                                         Event::Text(text) => {
-                                                            println!("text: {:?}", text);
                                                             markdown.push_str(
                                                                 &text.unescape().unwrap(),
                                                             );

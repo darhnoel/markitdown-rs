@@ -21,7 +21,7 @@ pub async fn get_llm_description(
         "openai" => get_llm_description_by_openai(local_path, llm_model).await,
         "deepseek" => get_llm_description_by_deepseek(local_path, llm_model).await,
         _ => {
-            println!("Unsupported llm_client: {}", llm_client);
+            eprintln!("Unsupported llm_client: {}", llm_client);
             return None;
         }
     }
@@ -57,7 +57,7 @@ async fn get_answer(agent: Agent<impl CompletionModel>, local_path: &str) -> Opt
             Some(response_str)
         }
         Err(e) => {
-            println!("Error: {}", e);
+            eprintln!("markitdown llm error: {}", e);
             None
         }
     }
