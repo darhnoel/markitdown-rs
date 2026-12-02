@@ -4,6 +4,7 @@ pub mod error;
 pub mod excel;
 pub mod html;
 pub mod image;
+#[cfg(feature = "llm")]
 pub mod llm;
 pub mod model;
 pub mod pdf;
