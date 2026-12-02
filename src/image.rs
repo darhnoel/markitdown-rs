@@ -59,7 +59,6 @@ impl DocumentConverter for ImageConverter {
             }
         }
 
-        println!("markdown:{}", markdown);
 
         Ok(DocumentConverterResult {
             title: None,
@@ -113,7 +112,6 @@ impl DocumentConverter for ImageConverter {
             }
         }
 
-        println!("markdown:{}", markdown);
 
         Ok(DocumentConverterResult {
             title: None,

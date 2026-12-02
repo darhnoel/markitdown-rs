@@ -23,7 +23,6 @@ impl DocumentConverter for ExcelConverter {
         }
 
         let path = Path::new(local_path);
-        println!("Opening file: {:#?}", path);
         let mut workbook: Xlsx<_> = open_workbook(path)
             .map_err(|e| MarkitdownError::ParseError(format!("Failed to open Excel file: {}", e)))?;
         let mut markdown = String::new();
