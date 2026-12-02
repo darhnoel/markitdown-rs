@@ -51,7 +51,11 @@ fn pptx_to_markdown(bytes: &[u8]) -> Result<DocumentConverterResult, MarkitdownE
         let mut file = archive.by_index(i).map_err(|e| {
             MarkitdownError::Zip(format!("Failed to access file in ZIP archive: {}", e))
         })?;
-        if !(file.name().starts_with("ppt/slides/") && file.name().ends_with(".xml")) {
+        let is_slide = file
+            .name()
+            .map(|n| n.starts_with("ppt/slides/") && n.ends_with(".xml"))
+            .unwrap_or(false);
+        if !is_slide {
             continue;
         }
         markdown.push_str(&format!("<!-- Slide number: {} -->\n\n", slide));
