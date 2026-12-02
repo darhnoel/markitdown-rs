@@ -26,7 +26,7 @@ html2md = "0.2.15"
 kamadak-exif = "0.6.1"
 infer = "0.15"
 mime_guess = "2.0.5"
-docx-rust = "0.1.9"
+docx-rust = "0.1.11"
 pdf-extract = "0.12.1"
 regex = "1.11.1"
 serde = { version = "1", features = ["derive"] }
