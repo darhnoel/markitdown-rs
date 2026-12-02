@@ -1,11 +1,9 @@
 use crate::error::MarkitdownError;
-use crate::llm;
 use crate::model::{ConversionOptions, DocumentConverter, DocumentConverterResult};
 use exif::Reader;
 use std::fs;
 use std::fs::File;
 use std::io::{BufReader, Cursor};
-use tokio;
 
 pub struct ImageConverter;
 
@@ -41,25 +39,11 @@ impl DocumentConverter for ImageConverter {
             ));
         }
 
-        if let Some(opts) = &args {
-            if let Some(llm_client) = &opts.llm_client {
-                if let Some(llm_model) = &opts.llm_model {
-                    let rt = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .map_err(|e| MarkitdownError::Conversion(format!("Failed to create runtime: {}", e)))?;
-
-                    if let Some(llm_description) = rt.block_on(async {
-                        llm::get_llm_description(local_path, llm_client, llm_model).await
-                    }) {
-                        markdown.push_str("\n# Description:\n");
-                        markdown.push_str(&llm_description);
-                    }
-                }
-            }
+        if let Some(llm_description) = llm_caption(local_path, &args)? {
+            markdown.push_str("\n# Description:\n");
+            markdown.push_str(&llm_description);
         }
 
-        println!("markdown:{}", markdown);
 
         Ok(DocumentConverterResult {
             title: None,
@@ -95,29 +79,43 @@ impl DocumentConverter for ImageConverter {
             ));
         }
 
-        if let Some(opts) = &args {
-            if let Some(llm_client) = &opts.llm_client {
-                if let Some(llm_model) = &opts.llm_model {
-                    let rt = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .map_err(|e| MarkitdownError::Conversion(format!("Failed to create runtime: {}", e)))?;
-
-                    if let Some(llm_description) = rt.block_on(async {
-                        llm::get_llm_description("", llm_client, llm_model).await
-                    }) {
-                        markdown.push_str("\n# Description:\n");
-                        markdown.push_str(&llm_description);
-                    }
-                }
-            }
+        if let Some(llm_description) = llm_caption("", &args)? {
+            markdown.push_str("\n# Description:\n");
+            markdown.push_str(&llm_description);
         }
 
-        println!("markdown:{}", markdown);
 
         Ok(DocumentConverterResult {
             title: None,
             text_content: markdown,
         })
     }
+}
+
+/// Caption the image with an LLM when `llm_client` and `llm_model` are set.
+#[cfg(feature = "llm")]
+fn llm_caption(
+    local_path: &str,
+    args: &Option<ConversionOptions>,
+) -> Result<Option<String>, MarkitdownError> {
+    let Some(opts) = args else { return Ok(None) };
+    let (Some(llm_client), Some(llm_model)) = (&opts.llm_client, &opts.llm_model) else {
+        return Ok(None);
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| MarkitdownError::Conversion(format!("Failed to create runtime: {}", e)))?;
+    Ok(rt.block_on(crate::llm::get_llm_description(
+        local_path, llm_client, llm_model,
+    )))
+}
+
+/// Built without the `llm` feature: LLM options are ignored.
+#[cfg(not(feature = "llm"))]
+fn llm_caption(
+    _local_path: &str,
+    _args: &Option<ConversionOptions>,
+) -> Result<Option<String>, MarkitdownError> {
+    Ok(None)
 }

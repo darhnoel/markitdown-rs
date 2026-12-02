@@ -4,6 +4,7 @@ pub mod error;
 pub mod excel;
 pub mod html;
 pub mod image;
+#[cfg(feature = "llm")]
 pub mod llm;
 pub mod model;
 pub mod pdf;
@@ -25,9 +26,11 @@ use rss::RssConverter;
 use std::io::Cursor;
 use std::io::Read;
 use std::{collections::HashMap, path::Path};
-use std::{fs, io};
-use tempfile::tempdir;
+use std::fs;
 use zip::ZipArchive;
+
+/// Maximum decompressed size of a single zip entry (256 MiB).
+pub const MAX_ZIP_ENTRY_SIZE: u64 = 256 * 1024 * 1024;
 
 pub struct MarkItDown {
     converters: Vec<Box<dyn DocumentConverter>>,
@@ -110,6 +113,54 @@ impl MarkItDown {
         None
     }
 
+    /// Type of a zip entry from its content, falling back to its name's extension.
+    /// Never touches the filesystem: entry names are attacker-controlled.
+    fn detect_zip_entry(&self, name: &str, bytes: &[u8]) -> Option<String> {
+        self.detect_bytes(bytes).or_else(|| {
+            Path::new(name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| format!(".{}", e.to_lowercase()))
+        })
+    }
+
+    /// Convert every entry of a zip archive in memory, appending to `markdown`.
+    fn convert_zip_entries(&self, data: &[u8], markdown: &mut String) -> Result<(), MarkitdownError> {
+        let mut archive = ZipArchive::new(Cursor::new(data))?;
+
+        for i in 0..archive.len() {
+            let file = archive.by_index(i)?;
+            let file_name = file
+                .name()
+                .map(|n| n.into_owned())
+                .unwrap_or_else(|_| String::from_utf8_lossy(file.name_raw()).into_owned());
+
+            // Bound decompressed size so a zip bomb can't exhaust memory.
+            let mut file_contents = Vec::new();
+            file.take(MAX_ZIP_ENTRY_SIZE + 1)
+                .read_to_end(&mut file_contents)?;
+            if file_contents.len() as u64 > MAX_ZIP_ENTRY_SIZE {
+                return Err(MarkitdownError::Zip(format!(
+                    "entry {file_name} exceeds {MAX_ZIP_ENTRY_SIZE} bytes"
+                )));
+            }
+
+            let file_args = Some(ConversionOptions {
+                file_extension: self.detect_zip_entry(&file_name, &file_contents),
+                url: None,
+                llm_client: None,
+                llm_model: None,
+            });
+            for converter in &self.converters {
+                if let Ok(result) = converter.convert_bytes(&file_contents, file_args.clone()) {
+                    markdown.push_str(&format!("\n## File: {}\n\n", &file_name));
+                    markdown.push_str(&format!("{}\n", result.text_content));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn convert(
         &self,
         source: &str,
@@ -132,8 +183,6 @@ impl MarkItDown {
             if let Some(ext) = &opts.file_extension {
                 if ext == ".zip" {
                     let data = fs::read(source)?;
-                    let cursor = Cursor::new(data);
-                    let mut archive = ZipArchive::new(cursor)?;
 
                     let zip_name = Path::new(source)
                         .file_name()
@@ -146,48 +195,10 @@ impl MarkItDown {
                         })?;
                     let mut markdown =
                         String::from(format!("Content from the zip file {}\n", zip_name).as_str());
-
-                    for i in 0..archive.len() {
-                        let mut file = archive.by_index(i)?;
-                        let file_name = file.name().to_string();
-                        let dir = tempdir()?;
-                        let file_path = dir.path().join(&file_name);
-                        let mut temp_file = fs::File::create(&file_path)?;
-                        io::copy(&mut file, &mut temp_file)?;
-                        for converter in &self.converters {
-                            let file_args = Some(ConversionOptions {
-                                file_extension: self.detect_file_type(
-                                    file_path.to_str().ok_or_else(|| {
-                                        MarkitdownError::InvalidFile(
-                                            "Invalid path encoding".to_string(),
-                                        )
-                                    })?,
-                                ),
-                                url: None,
-                                llm_client: None,
-                                llm_model: None,
-                            });
-                            match converter.convert(
-                                file_path.to_str().ok_or_else(|| {
-                                    MarkitdownError::InvalidFile(
-                                        "Invalid path encoding".to_string(),
-                                    )
-                                })?,
-                                file_args.clone(),
-                            ) {
-                                Ok(result) => {
-                                    markdown.push_str(
-                                        format!("\n## File: {}\n\n", &file_name).as_str(),
-                                    );
-                                    markdown
-                                        .push_str(format!("{}\n", result.text_content).as_str());
-                                }
-                                Err(_) => {} // Skip if converter can't handle this file
-                            }
-                        }
-
-                        std::fs::remove_file(&file_path)?;
-                    }
+                    // Entries are converted in memory. Writing them to disk under their
+                    // archive names allowed `../` entries to overwrite and then delete
+                    // arbitrary files (zip slip).
+                    self.convert_zip_entries(&data, &mut markdown)?;
                     return Ok(Some(DocumentConverterResult {
                         title: None,
                         text_content: markdown,
@@ -226,38 +237,8 @@ impl MarkItDown {
         if let Some(opts) = &args {
             if let Some(ext) = &opts.file_extension {
                 if ext == ".zip" {
-                    let cursor = Cursor::new(bytes);
-                    let mut archive = ZipArchive::new(cursor)?;
-
                     let mut markdown = String::from("");
-
-                    for i in 0..archive.len() {
-                        let mut file = archive.by_index(i)?;
-                        let file_name = file.name().to_string();
-
-                        // Read file contents into memory
-                        let mut file_contents = Vec::new();
-                        file.read_to_end(&mut file_contents)?;
-
-                        for converter in &self.converters {
-                            let file_args = Some(ConversionOptions {
-                                file_extension: self.detect_file_type(&file_name),
-                                url: None,
-                                llm_client: None,
-                                llm_model: None,
-                            });
-                            match converter.convert_bytes(&file_contents, file_args.clone()) {
-                                Ok(result) => {
-                                    markdown.push_str(
-                                        format!("\n## File: {}\n\n", &file_name).as_str(),
-                                    );
-                                    markdown
-                                        .push_str(format!("{}\n", result.text_content).as_str());
-                                }
-                                Err(_) => {} // Skip if converter can't handle this file
-                            }
-                        }
-                    }
+                    self.convert_zip_entries(bytes, &mut markdown)?;
                     return Ok(Some(DocumentConverterResult {
                         title: None,
                         text_content: markdown,
